@@ -48,7 +48,7 @@ class ResearchSourceModel(Base):
     __table_args__ = (
         CheckConstraint(
             "1 <= source_credibility <= 100",
-            name="source_credibilit_constraint"
+            name="source_credibility_constraint"
         ),
     )
     

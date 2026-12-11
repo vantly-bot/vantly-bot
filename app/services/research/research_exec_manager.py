@@ -6,9 +6,10 @@ from typing import Dict, Set
 from app.core.logging import logger
 from app.models.research_execution_model import ResearchExecution
 from app.models.user import User
-from app.models.research_models import ResearchRequestModel, ResearchPlanModel
+from app.models.research_models import ResearchRequestModel, ResearchPlanModel, ResearchSourceModel, ResearchReportModel
 from app.utils.enums import ExecutionStatus, Subs, ExecutionCurrentStage
-from app.services.ai.workers import ai_planning_response
+from app.services.ai.workers import ai_planning_response, summarize_search, credibility_check
+from .search_engine import SearchEngine
 
 class ResearchExecutionManager:
     def __init__(self, session_factory: sessionmaker):
@@ -219,6 +220,9 @@ class ResearchExecutionManager:
                 notification_interval = execution.notification_interval
                 user_subscription = user.subscription
                 original_query = research_request.original_query
+                research_language = research_request.research_language
+                research_scope = research_request.research_scope
+                research_depth = research_request.research_depth
                 
                 # Commit all changes to the database
                 session.commit()
@@ -245,12 +249,17 @@ class ResearchExecutionManager:
                                     
                                 if research_plan is None:
                                     # AI Responses (research_questions, search_queries, research_objective)
-                                    ai_response_data = await ai_planning_response()
+                                    ai_response_data = await ai_planning_response(
+                                        original_query,
+                                        lang=research_language,
+                                        scope=research_scope,
+                                        depth=research_depth
+                                    )
                                     research_plan = ResearchPlanModel(
                                         research_request_id=research_request_id,
-                                        research_objective=ai_response_data["objective"],
-                                        research_questions=[question for question in ai_response_data["questions"]],
-                                        search_queries=[query for query in ai_response_data["queries"]]
+                                        research_objective=ai_response_data.get("objective", ""),
+                                        research_questions=ai_response_data.get("questions", []),
+                                        search_queries=ai_response_data.get("queries", [])
                                     )
                                     
                                     new_plan_created = True
@@ -276,13 +285,118 @@ class ResearchExecutionManager:
                                     # Commit them into the database
                                     session.commit()
                                     
+                                    # Update the local variable
                                     current_stage = execution.current_stage
                                             
                                 logger.info("Advanced execution stage of id: %s to Source discovery.", execution_id)
                                         
                             case ExecutionCurrentStage.SOURCE_DISCOVERY.value:
-                                pass
-                                # logger.info("Advanced execution stage of id: %s to Evidence Analysis.", execution_id)
+                                with self.session_factory() as session:
+                                    # Retrieve Research Plan
+                                    research_plan: ResearchPlanModel = session.scalars(
+                                        # Statement
+                                        select(ResearchPlanModel).where(
+                                            ResearchPlanModel.research_request_id == research_request_id
+                                        )
+                                    ).one_or_none()
+                                    
+                                    if research_plan is None:
+                                        logger.critical("Research Plan not found.")
+                                        raise ValueError(f"Research Plan doesn't exist")
+                                
+                                # Initialize the SearchEngine
+                                engine = SearchEngine()
+                                try:
+                                    search_returns = await engine.discover_sources(*research_plan.search_queries)
+                                    
+                                    # Check if the search results are not empty and they aren't all errors
+                                    if search_returns == []:
+                                        logger.error("Empty searches.")
+                                        raise ValueError("Empty Searches returned by local search engine.")
+                                    
+                                    if search_returns and all(isinstance(search_return, BaseException) for search_return in search_returns):
+                                        logger.error("All searches returned an error. Retrying later...")
+                                        raise ValueError("All searches returned an error. Retrying later...")
+                                    
+                                except Exception as e:
+                                    logger.exception("An error occured while searching for information. Error: %s", e)
+                                    raise
+                                
+                                with self.session_factory() as session:
+                                    # Retrieve the tavily fields and save the ones that didn't fail
+                                    for search in search_returns:
+                                        if isinstance(search, BaseException):
+                                            logger.warning("Search query returned this error. Error: %s", search)
+                                            continue
+                                            
+                                        results = search["tavily_data"]["result"]["results"]
+                                        if not results:
+                                            logger.info("Empty Tavily Result was returned.")
+                                            continue
+                                        
+                                        for item in results:
+                                            source_title: str = item.get("title")
+                                            source_url: str = item.get("url")
+                                            source_provider: str = search["tavily_data"]["provider"]
+                                            source_content: str = item.get("content")
+                                            
+                                            existing_source = session.scalars(
+                                                # Statement
+                                                select(ResearchSourceModel).where(
+                                                    ResearchSourceModel.research_request_id == research_request_id,
+                                                    ResearchSourceModel.source_url == source_url
+                                                )
+                                            ).one_or_none()
+                                            
+                                            if existing_source:
+                                                logger.info("Duplicate source detected.")
+                                                continue
+                                            
+                                            # Expensive fields... LOL
+                                            source_ai_summary: str = await summarize_search(item.get("content"))
+                                            source_credibility: dict[str, str | int] = await credibility_check(
+                                                title=source_title,
+                                                url=source_url,
+                                                provider=source_provider,
+                                                content=source_content,
+                                                relevance_score=item.get("score")
+                                            )
+
+                                            # Create the new source and add it into the database
+                                            new_source = ResearchSourceModel(
+                                                research_request_id=research_request_id,
+                                                source_title=source_title,
+                                                source_url=source_url,
+                                                source_provider=source_provider,
+                                                source_ai_summary=source_ai_summary,
+                                                source_credibility=source_credibility.get("credibility_score")
+                                            )
+                                            
+                                            session.add(new_source)
+                                            # Commit to database to save work on each source processing
+                                            session.commit()
+                                    
+                                    execution = session.scalars(
+                                        # Statement
+                                        select(ResearchExecution).where(
+                                            ResearchExecution.id == execution_id
+                                        )
+                                    ).one_or_none()
+                                    
+                                    if execution is None:
+                                        logger.critical("Execution not found.")
+                                        raise ValueError(f"Research Execution ID: {execution_id} doesn't exist")
+                                    
+                                    # Then, change the current status to Source discovery
+                                    execution.current_stage = ExecutionCurrentStage.EVIDENCE_ANALYSIS.value
+                                    # Commit everything to the database
+                                    session.commit()
+                                    
+                                    # Update the local variable
+                                    current_stage = execution.current_stage
+                                            
+                                logger.info("Advanced execution stage of id: %s to Evidence Analysis.", execution_id)
+                                
                             case ExecutionCurrentStage.EVIDENCE_ANALYSIS.value:
                                 pass
                                 # logger.info("Switched execution stage of id: %s to Insight Synthesis.", execution_id)
@@ -315,6 +429,7 @@ class ResearchExecutionManager:
         pass
 
     async def handle_execution_failure(self, execution_id: int, error: Exception):
+        # Change Running status to Waiting
         pass
     
     def can_execute(self, user_id: int, subscription_limit: int) -> bool:
@@ -360,11 +475,11 @@ class ResearchExecutionManager:
             try:
                 result = session.execute(update_stmt)
                 session.commit()
-            except Exception as e:
+            except Exception as err:
                 session.rollback()
-                logger.exception("Unclaiming failed. Error: %s", e)
+                logger.exception("Unclaiming failed. Error: %s", err)
                 raise
-        
+            
         # Retrun true if a row was changed/modified
         unclaim = result.rowcount == 1
         return unclaim
