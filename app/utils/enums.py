@@ -38,3 +38,16 @@ class ExecutionCurrentStage(str, Enum):
     INSIGHT_SYNTHESIS = "insight_synthesis"
     REPORT_GENERATION = "report_generation"
     
+class EvidenceType(str, Enum):
+    STATISTIC = "statistic"
+    FINDING = "finding"
+    OBSERVATION = "observation"
+    POLICY = "policy"
+    CLAIM = "claim"
+    EXPERT_OPINION = "expert_opinion"
+    
+class EvidenceAnalysisStatus(str, Enum):
+    COMPLETED = "completed"
+    PENDING = "pending"
+    PROCESSING = "processing"
+    FAILED = "failed"

@@ -3,7 +3,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql  import func
 from sqlalchemy.orm import relationship
 from app.core.database.base import Base
-from app.utils.enums import Language, ResearchDepth
+from app.utils.enums import Language, ResearchDepth, EvidenceAnalysisStatus, EvidenceType
 
 class ResearchRequestModel(Base):
     __tablename__ = "research_request"
@@ -50,6 +50,10 @@ class ResearchSourceModel(Base):
             "1 <= source_credibility <= 100",
             name="source_credibility_constraint"
         ),
+        CheckConstraint(
+            f"evidence_analysis_status IN {tuple([analysis_status.value for analysis_status in EvidenceAnalysisStatus])}",
+            name="evidence_analysis_status_constraint"
+        ),
     )
     
     id = Column(Integer, primary_key=True, index=True)
@@ -60,6 +64,7 @@ class ResearchSourceModel(Base):
     source_published_at = Column(DateTime(timezone=True), nullable=True)
     source_ai_summary = Column(Text, nullable=False)
     source_credibility = Column(Integer, nullable=False)
+    evidence_analysis_status = Column(String, nullable=False, default=EvidenceAnalysisStatus.PENDING.value)
     
     # Relationship(s)
     research_reports = relationship("ResearchReportModel", secondary="research_report_source", back_populates="research_sources")
@@ -89,3 +94,31 @@ class ResearchReportModel(Base):
     
     research_sources = relationship("ResearchSourceModel", secondary="research_report_source", back_populates="research_reports")
     research_request = relationship("ResearchRequestModel", back_populates="research_report")
+    
+
+class ResearchEvidenceModel(Base):
+    __tablename__ = "research_evidence"
+    
+    __table_args__ = (
+        UniqueConstraint(
+            "research_request_id",
+            "research_question",
+            name="unique_evidence_fields_for_research_evidence"
+        ),
+        CheckConstraint(
+            f"evidence_type IN {tuple([type.value for type in EvidenceType])}",
+            name="evidence_type_constraint"
+        )
+    )
+    
+    id = Column(Integer, primary_key=True, index=True)
+    research_request_id = Column(Integer, ForeignKey("research_request.id"))
+    research_source_id = Column(Integer, ForeignKey("research_source.id"))
+    research_question = Column(String, nullable=False)
+    evidence_statement = Column(Text, nullable=False)
+    evidence_type = Column(String, nullable=False)
+    evidence_context = Column(String, nullable=False)
+    
+    # Relationships
+    research_request = relationship("ResearchRequestModel")
+    research_source = relationship("ResearchSourceModel")

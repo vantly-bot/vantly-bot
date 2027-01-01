@@ -2,11 +2,11 @@ import asyncio
 from datetime import datetime, timezone
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import select, update
-from typing import Dict, Set
+from typing import Dict, Set, List
 from app.core.logging import logger
 from app.models.research_execution_model import ResearchExecution
 from app.models.user import User
-from app.models.research_models import ResearchRequestModel, ResearchPlanModel, ResearchSourceModel, ResearchReportModel
+from app.models.research_models import ResearchRequestModel, ResearchPlanModel, ResearchSourceModel, ResearchReportModel, ResearchEvidenceModel
 from app.utils.enums import ExecutionStatus, Subs, ExecutionCurrentStage
 from app.services.ai.workers import ai_planning_response, summarize_search, credibility_check
 from .search_engine import SearchEngine
@@ -301,7 +301,7 @@ class ResearchExecutionManager:
                                     ).one_or_none()
                                     
                                     if research_plan is None:
-                                        logger.critical("Research Plan not found.")
+                                        logger.error("Research Plan not found.")
                                         raise ValueError(f"Research Plan doesn't exist")
                                 
                                 # Initialize the SearchEngine
@@ -398,8 +398,53 @@ class ResearchExecutionManager:
                                 logger.info("Advanced execution stage of id: %s to Evidence Analysis.", execution_id)
                                 
                             case ExecutionCurrentStage.EVIDENCE_ANALYSIS.value:
-                                pass
-                                # logger.info("Switched execution stage of id: %s to Insight Synthesis.", execution_id)
+                                with self.session_factory() as session:
+                                    # Retrieve Research Plan
+                                    research_plan: ResearchPlanModel = session.scalars(
+                                        # Statement
+                                        select(ResearchPlanModel).where(
+                                            ResearchPlanModel.research_request_id == research_request_id
+                                        )
+                                    ).one_or_none()
+                                    
+                                    if research_plan is None:
+                                        logger.error("Research Plan not found.")
+                                        raise ValueError(f"Research Plan doesn't exist")
+                                    
+                                    # Retrieve all Research Sources tied to this plan
+                                    research_sources: List[ResearchSourceModel] = session.scalars(
+                                        # Statement
+                                        select(ResearchSourceModel).where(
+                                            ResearchSourceModel.research_request_id == research_request_id
+                                        )
+                                    ).all()
+                                    
+                                    if len(research_sources) == 0:
+                                        logger.error("No Research Sources tied to this Research Request.")
+                                        raise ValueError("No Research Sources tied to this Research Request.")
+                                
+                                # Research Plan fields
+                                objective = research_plan.research_objective
+                                questions = research_plan.research_questions
+                                
+                                # Research Source
+                                sources = research_sources
+                                
+                                with self.session_factory() as session:
+                                    # Attempt Research Evidence Retrieval. If it exists, skip this part
+                                    research_evidences = session.scalars(
+                                        # Statement
+                                        select(ResearchEvidenceModel).where(
+                                            ResearchEvidenceModel.research_request_id == research_request_id
+                                        )
+                                    ).all()
+                                    
+                                    if len(research_evidences) > 0:
+                                        logger.error("Research Evidences already exists.")
+                                        raise ValueError("Research Evidences already exists.")
+                                
+                                
+                                logger.info("Switched execution stage of id: %s to Insight Synthesis.", execution_id)
                             case ExecutionCurrentStage.INSIGHT_SYNTHESIS.value:
                                 pass
                                 # logger.info("Switched execution stage of id: %s to Report Generation.", execution_id)

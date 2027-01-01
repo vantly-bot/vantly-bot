@@ -120,3 +120,34 @@ class ResearchReportSchema(BaseModel):
     # The average of the total credibility scores in
     # the Research Source
     report_reliability: int
+    
+class ResearchEvidenceSchema:
+    # Unique Identifier
+    id: int
+    
+    # Research Evidence Parameter: `RESEARCH REQUEST ID`
+    # Reference to the Orginal Research Request created in the database
+    research_request_id: int
+    
+    # Research Evidence Parameter: `RESEARCH SOURCE ID`
+    # Reference to the Orginal Research source created in the database
+    research_source_id: int
+    
+    # Research Evidence Parameter: `RESEARCH QUESTION`
+    # Question that generates the given Research Evidence, from the
+    # research request
+    research_question: str
+    
+    # Research Evidence Parameter: `EVIDENCE STATEMENT`
+    # Exact claim/information about the research source and question
+    evidence_statement: str
+    
+    # Research Evidence Parameter: `EVIDENCE TYPE`
+    # Type of evidence that is being generated for the soucr.
+    evidence_type: str
+    
+    # Research Evidence Parameter: `EVIDENCE CONTEXT`
+    # Additional information that explains how the source
+    # supports the evidence_statement
+    evidence_context: str
+    
