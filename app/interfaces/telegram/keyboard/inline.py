@@ -25,7 +25,7 @@ about_keyboard = InlineKeyboardMarkup(
         [
             InlineKeyboardButton(
                 "Visit Documentations Page",
-                url="https://github.com/tunmi-stom/vantly-backend/blob/main/README.md"
+                url="https://github.com/vantly-bot/vantly-bot/blob/main/README.md"
             )
         ]
     ]
