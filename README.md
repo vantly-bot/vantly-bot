@@ -245,7 +245,7 @@ Vantly follows [Semantic Versioning](https://semver.org/) using the `MAJOR.MINOR
 
 ### Current Release
 
-**v0.1.3 — Stable Release - v0.1.3**
+**v0.1.0 — Stable Release - v0.1.0**
 
 This release introduces the initial `/start` and `/help` command handlers.
 
