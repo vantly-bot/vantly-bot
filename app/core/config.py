@@ -1,5 +1,4 @@
 from pydantic_settings import BaseSettings
-from logging  import Logger, basicConfig, INFO, getLogger
 from dotenv import load_dotenv
 from os import getenv
 
@@ -12,6 +11,7 @@ class Settings(BaseSettings):
     
     # API Settings
     API_V1_STR: str = "api/v1"
+    SITE_URL: str = getenv("SITE_URL")
     
     # Database Settings
     DATABASE_URL: str = getenv("DATABASE_URL")
@@ -26,5 +26,9 @@ class Settings(BaseSettings):
     BOT_WEBHOOK_URL: str = getenv("TG_BOT_WEBHOOK_URL")
     TELEGRAM_BOT_API: str = f"https://api.telegram.org/bot{BOT_TOKEN}"
     BOT_WEBHOOK_SECRET: str = getenv("WEBHOOK_SECRET")
+    
+    # LLM Configuration Settings
+    OPENROUTER_API_KEY: str = getenv("OPENROUTER_API_TOKEN")
+    OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1/"
 
 settings = Settings()
